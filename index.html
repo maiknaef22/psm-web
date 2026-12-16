@@ -447,7 +447,7 @@ async function webDaten(s) {
 async function webNeuLaden() {
   webStatus('Prüfe auf neue Stände …');
   const alt = STANDS.length;
-  STANDS = await webStands();
+  STANDS = ohneDoppelte(await webStands());
   await webVorladen();
   if (STANDS.length !== alt) waehleDatum().catch(fehler);
 }
@@ -466,7 +466,9 @@ async function webVorladen() {
 const rohDaten = s => APP ? new Promise(ok => setTimeout(() => ok(JSON.parse(APP.daten(s.id))), 0))
                     : WEB ? webDaten(s) : gs('psmViewerFile', s.id).then(entpacke);
 
-const standsLaden = () => APP ? Promise.resolve(JSON.parse(APP.stands())) : WEB ? webStands() : gs('psmViewerStands');
+// Doppelte Stände (gleiches Datum und gleiche Laufnummer) nur einmal aufführen
+const ohneDoppelte = list => { const g = new Set(); return list.filter(s => { const k = s.stand + '#' + (s.nr || 1); if (g.has(k)) return false; g.add(k); return true; }); };
+const standsLaden = () => (APP ? Promise.resolve(JSON.parse(APP.stands())) : WEB ? webStands() : gs('psmViewerStands')).then(ohneDoppelte);
 
 let FAV = { kultur: [], pest: [], mittel: [] };
 const favLaden = () => (APP ? Promise.resolve(APP.getFavoriten()) : WEB ? Promise.resolve(localStorage.getItem('psmFavoriten')) : gs('psmGetFavoriten'))
