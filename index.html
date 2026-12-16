@@ -165,6 +165,19 @@
   details ul { margin:6px 0 0; padding:8px 12px 8px 26px; font-size:12px; background:var(--g3); border-radius:8px; }
   details li { margin:2px 0; }
 
+  /* ---------- Ladeschirm ---------- */
+  #ladeschirm { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; background:rgba(244,246,245,.86); backdrop-filter:blur(6px); transition:opacity .25s; }
+  #ladeschirm.weg { opacity:0; pointer-events:none; }
+  .lbox { width:min(380px, 88vw); background:#fff; border:1px solid var(--bd); border-radius:18px; box-shadow:0 20px 60px rgba(16,24,20,.18); padding:28px 26px 22px; text-align:center; }
+  .lbox svg { display:block; margin:0 auto 14px; animation:wippen 1.6s ease-in-out infinite; }
+  @keyframes wippen { 0%,100% { transform:translateY(0) rotate(-3deg); } 50% { transform:translateY(-5px) rotate(3deg); } }
+  #ladeText { font-weight:600; font-size:15px; }
+  .lbar { height:8px; background:var(--g2); border-radius:999px; overflow:hidden; margin:16px 0 8px; }
+  #ladeBalken { height:100%; width:0; background:linear-gradient(90deg, var(--g), #3fb27a); border-radius:999px; transition:width .25s; }
+  .lbar.unbestimmt #ladeBalken { width:35% !important; animation:gleiten 1.1s ease-in-out infinite; }
+  @keyframes gleiten { 0% { transform:translateX(-110%); } 100% { transform:translateX(310%); } }
+  #ladeDetail { font-size:12px; color:var(--mu); min-height:16px; }
+
   /* ---------- Sonstiges ---------- */
   .hinweis { font-size:12px; color:var(--mu); padding:18px; text-align:center; }
   #laden { padding:80px 20px; text-align:center; color:var(--mu); font-size:15px; }
@@ -203,7 +216,15 @@
 </div>
 <div id="appupdate" style="display:none;padding:10px 14px;background:#e3f2fd;border-bottom:1px solid #bbdefb;font-size:14px"></div>
 <div class="standinfo" id="standinfo"></div>
-<div id="laden">Daten werden geladen …</div>
+<div id="laden" style="display:none"></div>
+<div id="ladeschirm">
+  <div class="lbox">
+    <svg width="56" height="56" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#1f7a4d"/><path fill="#fff" d="M10 38C8 26 16 12 34 8c2 14-8 28-24 30z"/><path stroke="#1f7a4d" stroke-width="1.8" stroke-linecap="round" d="M12 36 30 12"/><path fill="#bfe3cf" d="M37 24s-5 7-5 10a5 5 0 0 0 10 0c0-3-5-10-5-10z"/></svg>
+    <div id="ladeText">PSM-Verzeichnis wird geladen …</div>
+    <div class="lbar unbestimmt" id="ladeBar"><div id="ladeBalken"></div></div>
+    <div id="ladeDetail">Verbindung wird hergestellt</div>
+  </div>
+</div>
 
 <section id="vMittel" style="display:none">
   <div class="bar">
@@ -298,8 +319,31 @@ const ST = { mSort: 'n', mDesc: false, kSort: 'n', kDesc: false, kulturName: nul
 /* ---------- Laden ---------- */
 const gs = (fn, ...args) => new Promise((ok, err) => google.script.run.withSuccessHandler(ok).withFailureHandler(err)[fn](...args));
 function fehler(e) {
+  ladeFertig();
   const el = document.getElementById('laden');
   el.style.display = ''; el.textContent = 'Fehler: ' + (e && e.message ? e.message : e);
+}
+/** Ladeschirm: Text, optional Fortschritt (i von n). */
+let ladeTimer = null;
+function ladeZeigen(text, detail, i, n, verzoegert) {
+  const schirm = document.getElementById('ladeschirm');
+  const zeigen = () => {
+    schirm.style.display = 'flex';
+    requestAnimationFrame(() => schirm.classList.remove('weg'));
+  };
+  document.getElementById('ladeText').textContent = text;
+  document.getElementById('ladeDetail').textContent = detail || '';
+  const bar = document.getElementById('ladeBar');
+  if (n) { bar.classList.remove('unbestimmt'); document.getElementById('ladeBalken').style.width = Math.round(100 * i / n) + '%'; }
+  else bar.classList.add('unbestimmt');
+  if (verzoegert) { if (!ladeTimer && schirm.classList.contains('weg')) ladeTimer = setTimeout(() => { ladeTimer = null; zeigen(); }, 250); }
+  else zeigen();
+}
+function ladeFertig() {
+  clearTimeout(ladeTimer); ladeTimer = null;
+  const schirm = document.getElementById('ladeschirm');
+  schirm.classList.add('weg');
+  setTimeout(() => { if (schirm.classList.contains('weg')) schirm.style.display = 'none'; }, 300);
 }
 const APP = window.PSMApp || null;   // in der Android-App vorhanden
 /* ---------- Webversion: Daten vom Server holen und im Browser (IndexedDB) speichern ---------- */
@@ -334,6 +378,7 @@ async function webFetch(params, ms) {
 function webStatus(t) { const el = document.getElementById('syncinfo'); if (el) el.textContent = t; }
 /** Liste der Stände: zuerst vom Server (wenn online), sonst die im Browser gespeicherten. */
 async function webStands() {
+  ladeZeigen('PSM-Verzeichnis wird geladen …', 'Liste der Stände wird abgerufen');
   document.getElementById('appbar').style.display = 'flex';
   document.querySelector('#appbar button[title="Einstellungen"]').style.display = 'none';
   const lokal = (await idb.get('meta', 'stands')) || [];
@@ -448,6 +493,8 @@ async function geisterLaden(bisIndex, lauf) {
   for (let i = 0; i < bisIndex; i++) {
     if (lauf !== ST.gLauf) return null;
     document.getElementById('mCount').textContent = D.p.length + ' Mittel · prüfe ältere Stände ' + (i + 1) + '/' + bisIndex + ' …';
+    if (!LEICHT[STANDS[i].id]) ladeZeigen('Ältere Stände werden geladen …', 'für die Ablaufdaten der Mittel · Stand ' + datum(STANDS[i].stand) + ' (' + (i + 1) + ' von ' + bisIndex + ')', i, bisIndex);
+    else ladeZeigen('Ältere Stände werden geprüft …', (i + 1) + ' von ' + bisIndex, i, bisIndex, true);
     const m = await leicht(STANDS[i]);
     const naechster = STANDS[i + 1];
     m.forEach((e, k) => letzte.set(k, Object.assign({}, e, { naechster })));
@@ -480,7 +527,8 @@ function standFuer(d) { let s = null; STANDS.forEach(x => { if (x.stand <= d) s 
 async function waehleDatum() {
   ST.datum = document.getElementById('datum').value || HEUTE;
   const laden = document.getElementById('laden');
-  laden.style.display = ''; laden.textContent = 'Daten werden geladen …';
+  laden.style.display = 'none';
+  ladeZeigen('Stand wird geladen …', 'Stichtag ' + datum(ST.datum), 0, 0, true);
   let s = standFuer(ST.datum), vorErstem = false;
   if (!s) { s = STANDS[0]; vorErstem = true; }
   const n = STANDS[STANDS.indexOf(s) + 1] || null;
@@ -515,7 +563,10 @@ async function waehleDatum() {
   const lauf = ST.gLauf = (ST.gLauf || 0) + 1;
   D._geister = null;
   const dHier = D;
-  geisterLaden(STANDS.indexOf(s), lauf).then(g => { if (g && lauf === ST.gLauf && D === dHier) { D._geister = g; renderMittel(); } }).catch(() => {});
+  geisterLaden(STANDS.indexOf(s), lauf)
+    .then(g => { if (g && lauf === ST.gLauf && D === dHier) { D._geister = g; renderMittel(); } })
+    .catch(() => {})
+    .finally(() => { if (lauf === ST.gLauf) ladeFertig(); });
   if (document.getElementById('vVoreinst').style.display !== 'none') renderVoreinst();
   if (ST.kultur != null) renderKultur();
   else if (ST.kulturName) document.getElementById('kRechts').innerHTML = `<div class="leer">Die Kultur «${esc(ST.kulturName)}» gibt es in diesem Stand nicht.</div>`;
