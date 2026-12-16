@@ -6,6 +6,10 @@
 <title>PSM-Verzeichnis</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1f7a4d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PSM">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="config.js"></script>
@@ -28,7 +32,7 @@
 
   /* ---------- Kopfzeile ---------- */
   header { position:sticky; top:0; z-index:10; display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center;
-           padding:10px 20px; min-height:var(--hh); background:rgba(255,255,255,.92); backdrop-filter:saturate(180%) blur(10px);
+           padding:10px 20px; min-height:var(--hh); background:rgba(255,255,255,.92); -webkit-backdrop-filter:saturate(180%) blur(10px); backdrop-filter:saturate(180%) blur(10px);
            border-bottom:1px solid var(--bd); }
   .marke { display:flex; align-items:center; gap:10px; }
   .marke svg { flex:none; }
@@ -157,10 +161,10 @@
   .vbox .vliste div.fav { background:#fffbea; }
 
   /* ---------- Detail (Seitenleiste) ---------- */
-  #overlay { position:fixed; inset:0; background:rgba(16,24,20,.35); backdrop-filter:blur(2px); display:none; z-index:40; }
+  #overlay { position:fixed; inset:0; background:rgba(16,24,20,.35); -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); display:none; z-index:40; }
   #detail { position:fixed; top:0; right:0; bottom:0; width:min(920px, 100%); background:var(--bg); overflow:auto; z-index:41; display:none; box-shadow:-12px 0 40px rgba(16,24,20,.2); animation:rein .18s ease-out; }
   @keyframes rein { from { transform:translateX(30px); opacity:.6; } to { transform:none; opacity:1; } }
-  #detail .kopf { position:sticky; top:0; z-index:3; background:rgba(255,255,255,.95); backdrop-filter:blur(8px); padding:16px 20px; border-bottom:1px solid var(--bd); display:flex; gap:10px; align-items:flex-start; }
+  #detail .kopf { position:sticky; top:0; z-index:3; background:rgba(255,255,255,.95); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); padding:16px 20px; border-bottom:1px solid var(--bd); display:flex; gap:10px; align-items:flex-start; }
   #detail .kopf h2 { margin:0; font-size:21px; flex:1; letter-spacing:-.01em; line-height:1.35; }
   #detail .kopf h2 .mu { font-size:13px; font-weight:500; }
   #detail .kopf button { border:1px solid var(--bd); background:#fff; border-radius:10px; width:38px; height:38px; font-size:16px; cursor:pointer; flex:none; }
@@ -175,7 +179,7 @@
   details li { margin:2px 0; }
 
   /* ---------- Ladeschirm ---------- */
-  #ladeschirm { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; background:rgba(244,246,245,.86); backdrop-filter:blur(6px); transition:opacity .25s; }
+  #ladeschirm { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; background:rgba(244,246,245,.86); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); transition:opacity .25s; }
   #ladeschirm.weg { opacity:0; pointer-events:none; }
   .lbox { width:min(380px, 88vw); background:#fff; border:1px solid var(--bd); border-radius:18px; box-shadow:0 20px 60px rgba(16,24,20,.18); padding:28px 26px 22px; text-align:center; }
   .lbox svg { display:block; margin:0 auto 14px; animation:wippen 1.6s ease-in-out infinite; }
@@ -441,8 +445,7 @@ async function webDaten(s) {
     for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
     await idb.put('dateien', s.key || webKey(s), gz.buffer);
   }
-  const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return JSON.parse(await new Response(stream).text());
+  return gunzipJSON(gz);
 }
 async function webNeuLaden() {
   webStatus('Prüfe auf neue Stände …');
@@ -489,8 +492,77 @@ Promise.all([standsLaden(), favLaden()]).then(([list]) => {
 async function entpacke(b64) {
   const bin = atob(b64), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return JSON.parse(await new Response(stream).text());
+  return gunzipJSON(bytes);
+}
+/** gzip → JSON. Nutzt den eingebauten Entpacker; ältere Browser (z. B. Safari vor 16.4) den Ersatz unten. */
+async function gunzipJSON(buf) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  if (typeof DecompressionStream === 'function') {
+    try {
+      const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return JSON.parse(await new Response(stream).text());
+    } catch (e) { /* weiter mit dem Ersatz */ }
+  }
+  return JSON.parse(new TextDecoder('utf-8').decode(gunzipJS(u8)));
+}
+/** Kleiner gzip-Entpacker als Ersatz, falls der Browser keinen DecompressionStream kennt (Safari vor 16.4). */
+function gunzipJS(u8) {
+  let p = 10; const flg = u8[3];
+  if (u8[0] !== 31 || u8[1] !== 139) throw new Error('keine gzip-Datei');
+  if (flg & 4) p += 2 + (u8[10] | u8[11] << 8);
+  if (flg & 8) while (u8[p++]);
+  if (flg & 16) while (u8[p++]);
+  if (flg & 2) p += 2;
+  const isize = (u8[u8.length - 4] | u8[u8.length - 3] << 8 | u8[u8.length - 2] << 16 | u8[u8.length - 1] << 24) >>> 0;
+  let out = new Uint8Array(isize || 1 << 20), op = 0, bb = 0, bc = 0;
+  const need = n => { if (op + n > out.length) { const o = new Uint8Array(Math.max(out.length * 2, op + n)); o.set(out); out = o; } };
+  const bits = n => { while (bc < n) { bb |= u8[p++] << bc; bc += 8; } const v = bb & ((1 << n) - 1); bb >>>= n; bc -= n; return v; };
+  const baue = (len, n) => {           // kanonischer Huffman-Baum: [Anzahl je Länge, Symbole]
+    const cnt = new Uint16Array(16), sym = new Uint16Array(n), off = new Uint16Array(16);
+    for (let i = 0; i < n; i++) cnt[len[i]]++;
+    cnt[0] = 0; for (let i = 1; i < 16; i++) off[i] = off[i - 1] + cnt[i - 1];
+    for (let i = 0; i < n; i++) if (len[i]) sym[off[len[i]]++] = i;
+    return { cnt, sym };
+  };
+  const dek = h => { let code = 0, first = 0, idx = 0;
+    for (let l = 1; l < 16; l++) { code |= bits(1); const c = h.cnt[l]; if (code - c < first) return h.sym[idx + code - first]; idx += c; first += c; first <<= 1; code <<= 1; }
+    throw new Error('defekte Daten'); };
+  const LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258], LE = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  const DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577], DE = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  let fL, fD;
+  for (let last = 0; !last;) {
+    last = bits(1); const typ = bits(2);
+    if (typ === 0) {
+      bb = 0; bc = 0; const len = u8[p] | u8[p + 1] << 8; p += 4;
+      need(len); out.set(u8.subarray(p, p + len), op); op += len; p += len; continue;
+    }
+    let hl, hd;
+    if (typ === 1) {
+      if (!fL) { const l = new Uint8Array(288); l.fill(8, 0, 144); l.fill(9, 144, 256); l.fill(7, 256, 280); l.fill(8, 280); fL = baue(l, 288); fD = baue(new Uint8Array(30).fill(5), 30); }
+      hl = fL; hd = fD;
+    } else if (typ === 2) {
+      const nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, ord = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+      const cl = new Uint8Array(19); for (let i = 0; i < nc; i++) cl[ord[i]] = bits(3);
+      const hc = baue(cl, 19), l = new Uint8Array(nl + nd);
+      for (let i = 0; i < nl + nd;) {
+        const s = dek(hc);
+        if (s < 16) l[i++] = s;
+        else if (s === 16) { const v = l[i - 1]; for (let r = 3 + bits(2); r--;) l[i++] = v; }
+        else if (s === 17) i += 3 + bits(3); else i += 11 + bits(7);
+      }
+      hl = baue(l.subarray(0, nl), nl); hd = baue(l.subarray(nl), nd);
+    } else throw new Error('defekte Daten');
+    for (;;) {
+      const s = dek(hl);
+      if (s < 256) { need(1); out[op++] = s; }
+      else if (s === 256) break;
+      else {
+        const len = LB[s - 257] + bits(LE[s - 257]), ds = dek(hd), dist = DB[ds] + bits(DE[ds]);
+        need(len); for (let k = 0; k < len; k++, op++) out[op] = out[op - dist];
+      }
+    }
+  }
+  return out.subarray(0, op);
 }
 async function lade(s) {
   if (!CACHE[s.id]) {
