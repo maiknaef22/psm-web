@@ -73,6 +73,14 @@
   .btn-bl { background:var(--bl); border-color:var(--bl); color:#fff; }
   .btn-s { padding:5px 10px; font-size:12.5px; }
 
+  .mehrbtn { display:flex; align-items:center; gap:6px; }
+  .mehrbtn.aktiv { border-color:var(--g); background:var(--g2); color:var(--g-d); }
+  #mMehrAnz:not(:empty) { background:var(--g); color:#fff; border-radius:999px; font-size:11px; padding:1px 7px; }
+  .mehrfilter { display:none; flex-basis:100%; flex-wrap:wrap; gap:12px; align-items:flex-end; padding:12px 2px 2px; border-top:1px solid var(--bd2); margin-top:2px; }
+  .mehrfilter.offen { display:flex; animation:auf .12s ease-out; }
+  .mehrfilter .bschritt { flex:1; min-width:200px; }
+  .mehrchk { display:flex; flex-wrap:wrap; gap:8px; }
+
   /* ---------- Tabellen ---------- */
   main { padding:0 20px 36px; }
   table { width:100%; border-collapse:separate; border-spacing:0; background:var(--flaeche); margin-top:14px; border:1px solid var(--bd); border-radius:var(--r); box-shadow:var(--sch); }
@@ -229,8 +237,6 @@
 <section id="vMittel" style="display:none">
   <div class="bar">
     <input type="search" id="mSuche" placeholder="Mittel, W-Nr. oder Wirkstoff suchen …">
-    <select id="mKat"><option value="">Alle Kategorien</option></select>
-    <select id="mGebiet"><option value="">Alle Anwendungsgebiete</option></select>
     <div class="mdrop" id="mKultur">
       <button type="button" id="mKulturBtn" onclick="msOeffnen('kultur')">Alle Kulturen ▾</button>
       <div class="mdrop-panel">
@@ -255,9 +261,17 @@
         <div class="mdrop-fuss"><button type="button" onclick="msLeeren('pest')">Auswahl leeren</button><button type="button" class="ok" onclick="document.getElementById('mPest').classList.remove('offen')">Fertig</button></div>
       </div>
     </div>
-    <label class="chk"><input type="checkbox" id="mPi"> Parallelimporte</label>
-    <label class="chk"><input type="checkbox" id="mOhneAbgel"> abgelaufene ausblenden</label>
+    <button type="button" class="btn mehrbtn" id="mMehrBtn" onclick="mMehrUmschalten()">Weitere Filter <span id="mMehrAnz"></span> ▾</button>
     <span class="count" id="mCount"></span>
+    <div class="mehrfilter" id="mMehr">
+      <div class="bschritt"><label for="mKat">Kategorie</label><select id="mKat"><option value="">Alle Kategorien</option></select></div>
+      <div class="bschritt"><label for="mGebiet">Anwendungsgebiet</label><select id="mGebiet"><option value="">Alle Anwendungsgebiete</option></select></div>
+      <div class="mehrchk">
+        <label class="chk"><input type="checkbox" id="mPi" checked> Parallelimporte anzeigen</label>
+        <label class="chk"><input type="checkbox" id="mOhneAbgel"> abgelaufene ausblenden</label>
+      </div>
+      <button type="button" class="btn btn-s" onclick="mMehrZuruecksetzen()">Zurücksetzen</button>
+    </div>
   </div>
   <main><table id="mTab"><thead><tr>
     <th data-s="n">Mittel</th><th data-s="w">W-Nr.</th><th data-s="cat">Kategorie</th><th data-s="ws" class="hide-m">Wirkstoffe</th><th data-s="na" class="hide-m">Anw.</th><th data-s="st">Status</th>
@@ -815,12 +829,29 @@ function msKnoepfe() {
   });
 }
 
+function mMehrUmschalten() {
+  document.getElementById('mMehr').classList.toggle('offen');
+}
+/** Zeigt am Knopf, wie viele der weiteren Filter vom Standard abweichen. */
+function mMehrAnzeige() {
+  const n = (document.getElementById('mKat').value ? 1 : 0) + (document.getElementById('mGebiet').value ? 1 : 0) +
+            (document.getElementById('mPi').checked ? 0 : 1) + (document.getElementById('mOhneAbgel').checked ? 1 : 0);
+  document.getElementById('mMehrAnz').textContent = n ? n : '';
+  document.getElementById('mMehrBtn').classList.toggle('aktiv', n > 0);
+}
+function mMehrZuruecksetzen() {
+  document.getElementById('mKat').value = ''; document.getElementById('mGebiet').value = '';
+  document.getElementById('mPi').checked = true; document.getElementById('mOhneAbgel').checked = false;
+  renderMittel();
+}
+
 /* ---------- Ansicht: nach Mittel ---------- */
 function renderMittel() {
   const q = norm(document.getElementById('mSuche').value).trim().split(/\s+/).filter(Boolean);
   const kat = document.getElementById('mKat').value, geb = document.getElementById('mGebiet').value;
   const pi = document.getElementById('mPi').checked;
   const ohneAbgel = document.getElementById('mOhneAbgel').checked;
+  mMehrAnzeige();
   // Kulturen und Schädlinge (Mehrfachauswahl). Beides gewählt: eine Anwendung muss Kultur UND Schädling abdecken.
   const kult = [...ST.mKulturen], pests = [...ST.mPests];
   const undK = (document.querySelector('input[name=mKulturModus]:checked') || {}).value === 'und';
