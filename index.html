@@ -186,6 +186,9 @@
   @keyframes gleiten { 0% { transform:translateX(-110%); } 100% { transform:translateX(310%); } }
   #ladeDetail { font-size:12px; color:var(--mu); min-height:16px; }
 
+  .diffalt { background:var(--rd2); color:#8a1f1f; border-radius:6px; padding:4px 8px; margin:3px 0; font-size:13px; }
+  .diffneu { background:var(--g2); color:var(--g-d); border-radius:6px; padding:4px 8px; margin:3px 0; font-size:13px; }
+
   /* ---------- Sonstiges ---------- */
   .hinweis { font-size:12px; color:var(--mu); padding:18px; text-align:center; }
   #laden { padding:80px 20px; text-align:center; color:var(--mu); font-size:15px; }
@@ -213,7 +216,7 @@
   </div>
   <div class="stichtag"><label for="datum">Stichtag</label><input type="date" id="datum"></div>
   <div class="appbar" id="appbar"><span id="syncinfo"></span><button onclick="appSync()" title="Aktualisieren">⟳</button><button onclick="einstellungen()" title="Einstellungen">⚙</button></div>
-  <div class="tabs"><button id="tabMittel" class="on" onclick="zeige('mittel')">Nach Mittel</button><button id="tabKultur" onclick="zeige('kultur')">Nach Kultur</button><button id="tabBeratung" onclick="zeige('beratung')">Kultur · Schädling · Mittel</button><button id="tabVoreinst" onclick="zeige('voreinst')">★ Voreinstellungen</button></div>
+  <div class="tabs"><button id="tabMittel" class="on" onclick="zeige('mittel')">Nach Mittel</button><button id="tabKultur" onclick="zeige('kultur')">Nach Kultur</button><button id="tabBeratung" onclick="zeige('beratung')">Kultur · Schädling · Mittel</button><button id="tabAenderung" onclick="zeige('aenderung')">Änderungen</button><button id="tabVoreinst" onclick="zeige('voreinst')">★ Voreinstellungen</button></div>
 </header>
 
 <div id="einst">
@@ -310,6 +313,19 @@
   <main id="bErgebnis"><div class="leer">Kultur, Schädling und/oder Mittel wählen. Die Listen grenzen sich gegenseitig ein.</div></main>
 </section>
 
+<section id="vAenderung" style="display:none">
+  <div class="bar">
+    <div class="bschritt" style="flex:0 1 230px;min-width:170px"><label for="aAlt">Älterer Stand</label><select id="aAlt"></select></div>
+    <div class="bschritt" style="flex:0 1 230px;min-width:170px"><label for="aNeu">Neuerer Stand</label><select id="aNeu"></select></div>
+    <div class="bschritt"><label for="aSuche">Suche</label><input type="search" id="aSuche" placeholder="Mittel, W-Nr. oder Wirkstoff …"></div>
+    <div class="bschritt" style="flex:0 1 200px;min-width:160px"><label for="aArt">Art der Änderung</label>
+      <select id="aArt"><option value="">Alle</option><option value="neu">Neu zugelassen</option><option value="weg">Gestrichen</option><option value="geaendert">Geändert</option><option value="frist">Neue Fristen</option><option value="anw">Anwendungen geändert</option></select></div>
+    <label class="chk"><input type="checkbox" id="aPi" checked> Parallelimporte</label>
+    <label class="chk"><input type="checkbox" id="aFav"> nur ★ Favoriten</label>
+  </div>
+  <main id="aErgebnis"><div class="leer">Zwei Stände wählen.</div></main>
+</section>
+
 <section id="vVoreinst" style="display:none">
   <main>
     <p class="mu" style="margin:12px 0 0">Mit ★ markierte Einträge stehen in allen Listen zuoberst. Die Sterne lassen sich auch direkt in den Listen und in der Mittel-Karte setzen.</p>
@@ -343,7 +359,8 @@ function ladeZeigen(text, detail, i, n, verzoegert) {
   const schirm = document.getElementById('ladeschirm');
   const zeigen = () => {
     schirm.style.display = 'flex';
-    requestAnimationFrame(() => schirm.classList.remove('weg'));
+    void schirm.offsetWidth;          // Layout erzwingen, damit die Einblendung sichtbar animiert
+    schirm.classList.remove('weg');
   };
   document.getElementById('ladeText').textContent = text;
   document.getElementById('ladeDetail').textContent = detail || '';
@@ -713,6 +730,8 @@ function initUI() {
     document.getElementById(id).addEventListener('change', e => { ST[key] = e.target.value || null; beratungAktualisieren(); }));
   ['bSort', 'bPi', 'bErb'].forEach(id => document.getElementById(id).addEventListener('input', beratungAktualisieren));
   ['fKultur', 'fPest', 'fMittel'].forEach(id => document.getElementById(id).addEventListener('input', renderVoreinst));
+  ['aAlt', 'aNeu'].forEach(id => document.getElementById(id).addEventListener('change', aenderungRechnen));
+  ['aSuche', 'aArt', 'aPi', 'aFav'].forEach(id => document.getElementById(id).addEventListener('input', renderAenderung));
   zeige('mittel');
 }
 
@@ -752,6 +771,9 @@ function zeige(v) {
   document.getElementById('vBeratung').style.display = v === 'beratung' ? '' : 'none';
   document.getElementById('vVoreinst').style.display = v === 'voreinst' ? '' : 'none';
   document.getElementById('tabVoreinst').classList.toggle('on', v === 'voreinst');
+  document.getElementById('vAenderung').style.display = v === 'aenderung' ? '' : 'none';
+  document.getElementById('tabAenderung').classList.toggle('on', v === 'aenderung');
+  if (v === 'aenderung' && D) aenderungStart();
   if (v === 'voreinst' && D) renderVoreinst();
   document.getElementById('tabMittel').classList.toggle('on', v === 'mittel');
   document.getElementById('tabKultur').classList.toggle('on', v === 'kultur');
@@ -1115,6 +1137,157 @@ function renderBeratung() {
   <p class="mu">Angaben aus dem Pflanzenschutzmittelverzeichnis. Im Zweifelsfall gelten ausschliesslich die Originaldokumente der Zulassung; vor der Anwendung die Etikette beachten.</p>`;
 }
 
+/* ---------- Änderungen zwischen zwei Ständen ---------- */
+// Verglichen wird über Texte, nicht über interne Nummern, weil diese in jedem Stand anders sind.
+const AE = { liste: null, alt: null, neu: null };
+const standLabel = s => datum(s.stand) + (s.nr > 1 ? ' (' + s.nr + ')' : '');
+function aenderungStart() {
+  const alt = document.getElementById('aAlt'), neu = document.getElementById('aNeu');
+  if (!alt.options.length) {
+    const opt = STANDS.map((s, i) => `<option value="${i}">${esc(standLabel(s))}</option>`).join('');
+    alt.innerHTML = opt; neu.innerHTML = opt;
+    neu.value = String(STANDS.length - 1);
+    alt.value = String(Math.max(0, STANDS.length - 2));
+  }
+  if (!AE.liste) aenderungRechnen();
+}
+/** Ein Mittel in vergleichbare Texte zerlegen. */
+// Leerzeichen und Satzzeichen vereinheitlichen, damit reine Schreibvarianten nicht als Änderung gelten
+const nt = v => String(v == null ? '' : v).replace(/\s+/g, ' ').replace(/\s+([,.;:)\]])/g, '$1').replace(/([(\[])\s+/g, '$1').trim();
+function vergleichsForm(d, p) {
+  const tx = (tab, i) => { if (i == null || i < 0) return ''; const e = d.t[tab][i]; return nt(e == null ? '' : Array.isArray(e) ? e[0] : e); };
+  const code = (tab, i) => { const e = d.t[tab][i]; return Array.isArray(e) && tab !== 'cul' ? e[1] : ''; };
+  const zahl = v => v == null ? '' : String(v).replace('.', ',');
+  const f = {
+    name: nt(p.n),
+    kategorie: [...new Set((p.cat || []).map(i => tx('cat', i)))].sort().join(', '),
+    wirkstoffe: (p.ing || []).map(g => tx('subst', g[0]) + (g[1] != null ? ' ' + zahl(g[1]) + ' %' : '') + (g[2] != null ? ' ' + zahl(g[2]) + ' g/l' : '')).sort().join('; '),
+    fristen: [p.so ? 'Ausverkauf bis ' + datum(p.so) : '', p.ex ? 'Aufbrauch bis ' + datum(p.ex) : ''].filter(Boolean).join(', '),
+    gefahren: [...(p.haz || []).map(i => code('haz', i) || tx('haz', i)), ...(p.sig || []).map(i => tx('sig', i)), ...(p.r || []).map(i => code('r', i) || tx('r', i))].sort().join(', '),
+    anw: new Map()
+  };
+  (p.ind || []).forEach(ind => {
+    const kult = (ind.c || []).map(c => Array.isArray(c) ? tx('cul', c[0]) + ' (' + tx('ca', c[1]) + ')' : tx('cul', c)).sort().join(', ');
+    const pests = (ind.p || []).map(x => Array.isArray(x) ? tx('pest', x[0]) + (x[1] >= 0 && tx('pa', x[1]) ? ' (' + tx('pa', x[1]) + ')' : '') + (x[2] === 'T' ? ' [Teilwirkung]' : x[2] === 'N' ? ' [Nebenwirkung]' : '') : tx('pest', x)).sort().join(', ');
+    const key = [(ind.a || []).map(a => tx('area', a)).join(', '), kult, (ind.cf || []).map(c => tx('cform', c)).join(', ')].join(' | ') + ' → ' + pests;
+    const menge = [ind.af != null || ind.at != null ? [zahl(ind.af), zahl(ind.at)].filter(Boolean).join('–') + ' ' + tx('meas', ind.m) : '',
+                   ind.df != null ? 'Konz. ' + zahl(ind.df) + (ind.dt != null ? '–' + zahl(ind.dt) : '') + ' %' : ''].filter(Boolean).join(', ');
+    const wert = {
+      kultur: kult, pests, gebiet: (ind.a || []).map(a => tx('area', a)).join(', '),
+      menge: nt(menge), wartefrist: ind.w != null && !(ind.w === 0 && !tx('time', ind.wt)) ? nt(zahl(ind.w) + ' ' + tx('time', ind.wt)) : '',
+      hinweise: (ind.k || []).map(k => tx('cmt', k)).filter(Boolean).sort().join(' '),
+      auflagen: (ind.o || []).map(o => tx('obl', o)).filter(Boolean).sort()
+    };
+    let k = key, n = 2;
+    while (f.anw.has(k)) k = key + ' #' + n++;
+    f.anw.set(k, wert);
+  });
+  return f;
+}
+async function aenderungRechnen() {
+  const ia = +document.getElementById('aAlt').value, ib = +document.getElementById('aNeu').value;
+  const box = document.getElementById('aErgebnis');
+  if (ia >= ib) { box.innerHTML = '<div class="leer">Der ältere Stand muss vor dem neueren liegen.</div>'; AE.liste = []; return; }
+  ladeZeigen('Stände werden verglichen …', standLabel(STANDS[ia]) + ' ↔ ' + standLabel(STANDS[ib]));
+  try {
+    const [da, db] = await Promise.all([lade(STANDS[ia]), lade(STANDS[ib])]);
+    const ma = new Map(), mb = new Map();
+    da.p.forEach(p => ma.set(mKey(p), p)); db.p.forEach(p => mb.set(mKey(p), p));
+    const liste = [];
+    const basis = (p, d) => ({ n: p.n, w: p.w, pi: !!p.pi, ws: (p.ing || []).filter(g => g[4] === 'W').map(g => { const e = d.t.subst[g[0]]; return Array.isArray(e) ? e[0] : e || ''; }).join(', ') });
+    mb.forEach((p, k) => { if (!ma.has(k)) liste.push(Object.assign(basis(p, db), { art: 'neu', pNeu: p, iNeu: db.p.indexOf(p) })); });
+    ma.forEach((p, k) => { if (!mb.has(k)) liste.push(Object.assign(basis(p, da), { art: 'weg', pAlt: p, iAlt: da.p.indexOf(p) })); });
+    mb.forEach((p, k) => {
+      const q = ma.get(k); if (!q) return;
+      const fa = vergleichsForm(da, q), fb = vergleichsForm(db, p);
+      const felder = [];
+      ['name', 'kategorie', 'wirkstoffe', 'fristen', 'gefahren'].forEach(f => { if (fa[f] !== fb[f]) felder.push({ f, alt: fa[f], neu: fb[f] }); });
+      const plus = [], minus = [], geaendert = [];
+      fb.anw.forEach((w, key) => { if (!fa.anw.has(key)) plus.push(w); });
+      fa.anw.forEach((w, key) => { if (!fb.anw.has(key)) minus.push(w); });
+      fb.anw.forEach((w, key) => {
+        const v = fa.anw.get(key); if (!v) return;
+        const diff = [];
+        ['menge', 'wartefrist', 'hinweise'].forEach(x => { if (v[x] !== w[x]) diff.push({ x, alt: v[x], neu: w[x] }); });
+        const aPlus = w.auflagen.filter(t => !v.auflagen.includes(t)), aMinus = v.auflagen.filter(t => !w.auflagen.includes(t));
+        if (diff.length || aPlus.length || aMinus.length) geaendert.push({ w, diff, aPlus, aMinus });
+      });
+      if (felder.length || plus.length || minus.length || geaendert.length)
+        liste.push(Object.assign(basis(p, db), { art: 'geaendert', felder, plus, minus, geaendert, pNeu: p, iNeu: db.p.indexOf(p) }));
+    });
+    AE.liste = liste; AE.alt = STANDS[ia]; AE.neu = STANDS[ib]; AE.da = da; AE.db = db;
+    renderAenderung();
+  } catch (e) { fehler(e); }
+  ladeFertig();
+}
+function renderAenderung() {
+  const box = document.getElementById('aErgebnis');
+  if (!AE.liste) return;
+  const q = norm(document.getElementById('aSuche').value).trim().split(/\s+/).filter(Boolean);
+  const art = document.getElementById('aArt').value, pi = document.getElementById('aPi').checked, fav = document.getElementById('aFav').checked;
+  const rows = AE.liste.filter(r => (pi || !r.pi) && (!fav || istFav('mittel', r.w)) &&
+    q.every(w => norm(r.n + ' ' + r.w + ' w-' + r.w + ' ' + r.ws).includes(w)) &&
+    (!art || r.art === art || (art === 'frist' && r.art === 'geaendert' && r.felder.some(f => f.f === 'fristen')) ||
+     (art === 'anw' && r.art === 'geaendert' && (r.plus.length || r.minus.length || r.geaendert.length))))
+    .sort((a, b) => ({ neu: 0, weg: 1, geaendert: 2 }[a.art] - { neu: 0, weg: 1, geaendert: 2 }[b.art]) || cmp(a.n, b.n));
+  favZuerst(rows, r => istFav('mittel', r.w));
+  const zaehl = a => AE.liste.filter(r => (pi || !r.pi) && r.art === a).length;
+  const nFrist = AE.liste.filter(r => (pi || !r.pi) && r.art === 'geaendert' && r.felder.some(f => f.f === 'fristen')).length;
+  const nAnw = AE.liste.filter(r => (pi || !r.pi) && r.art === 'geaendert' && (r.plus.length || r.minus.length || r.geaendert.length)).length;
+  const hist = (AE.da.meta.historisch ? 1 : 0) !== (AE.db.meta.historisch ? 1 : 0);
+  const chips = r => {
+    if (r.art === 'neu') return '<span class="badge b-gr">neu zugelassen</span>';
+    if (r.art === 'weg') return '<span class="badge b-rd">gestrichen</span>' + (r.pAlt.ex ? ` <span class="mu">Aufbrauch bis ${datum(r.pAlt.ex)}</span>` : '');
+    const namen = { name: 'Name', kategorie: 'Kategorie', wirkstoffe: 'Zusammensetzung', fristen: 'Fristen', gefahren: 'Kennzeichnung' };
+    const c = r.felder.map(f => `<span class="badge ${f.f === 'fristen' ? 'b-or' : 'b-pi'}">${namen[f.f]}</span>`);
+    if (r.plus.length) c.push(`<span class="badge b-gr">+${r.plus.length} Anwendung${r.plus.length > 1 ? 'en' : ''}</span>`);
+    if (r.minus.length) c.push(`<span class="badge b-rd">−${r.minus.length} Anwendung${r.minus.length > 1 ? 'en' : ''}</span>`);
+    if (r.geaendert.length) c.push(`<span class="badge b-or">${r.geaendert.length} Anwendung${r.geaendert.length > 1 ? 'en' : ''} geändert</span>`);
+    return c.join(' ');
+  };
+  box.innerHTML = `
+  <div class="karte">
+    <h2>${esc(standLabel(AE.alt))} → ${esc(standLabel(AE.neu))}</h2>
+    ${hist ? '<div class="mu" style="margin-top:4px">Hinweis: Ein Stand stammt aus dem Agroscope-Archiv, der andere direkt vom BLV. Seit der Umstellung auf InfoFito sind viele Texte anders formuliert (z. B. Auflagen, Wirkstoffnamen). Das erscheint hier ebenfalls als Änderung.</div>' : ''}
+    <div class="kennz">
+      <div><b>${zaehl('neu')}</b>neu zugelassen</div>
+      <div><b>${zaehl('weg')}</b>gestrichen</div>
+      <div><b>${zaehl('geaendert')}</b>geändert</div>
+      <div><b>${nFrist}</b>mit neuen Fristen</div>
+      <div><b>${nAnw}</b>mit geänderten Anwendungen</div>
+    </div>
+  </div>
+  <table><thead><tr><th>Mittel</th><th>W-Nr.</th><th class="hide-m">Wirkstoffe</th><th>Änderungen</th></tr></thead><tbody>
+    ${rows.slice(0, 1500).map((r, i) => `<tr class="click${r.art === 'weg' ? ' abgel' : ''}" onclick="aenderungDetail(${AE.liste.indexOf(r)})">
+      <td>${stern('mittel', r.w)}<b>${esc(r.n)}</b>${r.pi ? ' <span class="badge b-pi">Parallelimport</span>' : ''}</td>
+      <td class="nw">${esc(r.w)}</td><td class="hide-m">${esc(r.ws)}</td><td>${chips(r)}</td></tr>`).join('') || '<tr><td colspan="4" class="leer">Keine Änderungen mit diesen Filtern.</td></tr>'}
+  </tbody></table>`;
+}
+function aenderungDetail(idx) {
+  const r = AE.liste[idx];
+  if (r.art === 'neu') { ST.dKulturen = []; ST.dPests = []; detail(r.iNeu, AE.db, null, 'Neu zugelassen: im Stand vom ' + standLabel(AE.neu) + ' enthalten, im Stand vom ' + standLabel(AE.alt) + ' noch nicht.'); return; }
+  if (r.art === 'weg') { ST.dKulturen = []; ST.dPests = []; detail(r.iAlt, AE.da, null, 'Gestrichen: im Stand vom ' + standLabel(AE.alt) + ' noch enthalten, im Stand vom ' + standLabel(AE.neu) + ' nicht mehr.'); return; }
+  const namen = { name: 'Name', kategorie: 'Kategorie', wirkstoffe: 'Zusammensetzung', fristen: 'Fristen', gefahren: 'Kennzeichnung (Gefahren, H-Sätze)' };
+  const altNeu = (alt, neu) => `<div class="diffalt">− ${esc(alt || '(leer)')}</div><div class="diffneu">+ ${esc(neu || '(leer)')}</div>`;
+  const anwText = w => `<b>${esc(w.kultur)}</b> – ${esc(w.pests)}<div class="mu">${esc(w.gebiet)}${w.menge ? ' · ' + esc(w.menge) : ''}${w.wartefrist ? ' · Wartefrist ' + esc(w.wartefrist) : ''}</div>`;
+  let html = '';
+  if (r.felder.length) html += `<h3>Angaben zum Mittel</h3><div class="karte">${r.felder.map(f => `<div style="margin-bottom:10px"><div class="mu" style="font-weight:600">${namen[f.f]}</div>${altNeu(f.alt, f.neu)}</div>`).join('')}</div>`;
+  if (r.plus.length) html += `<h3>Neue Anwendungen (${r.plus.length})</h3><div class="karte">${r.plus.map(w => `<div class="diffneu" style="margin-bottom:8px">${anwText(w)}</div>`).join('')}</div>`;
+  if (r.minus.length) html += `<h3>Weggefallene Anwendungen (${r.minus.length})</h3><div class="karte">${r.minus.map(w => `<div class="diffalt" style="margin-bottom:8px">${anwText(w)}</div>`).join('')}</div>`;
+  if (r.geaendert.length) html += `<h3>Geänderte Anwendungen (${r.geaendert.length})</h3>${r.geaendert.map(g => `<div class="karte">${anwText(g.w)}
+      ${g.diff.map(d => `<div style="margin-top:8px"><div class="mu" style="font-weight:600">${{ menge: 'Aufwandmenge', wartefrist: 'Wartefrist', hinweise: 'Anwendungshinweis' }[d.x]}</div>${altNeu(d.alt, d.neu)}</div>`).join('')}
+      ${g.aMinus.length || g.aPlus.length ? `<div style="margin-top:8px"><div class="mu" style="font-weight:600">Auflagen</div>${g.aMinus.map(t => `<div class="diffalt">− ${esc(t)}</div>`).join('')}${g.aPlus.map(t => `<div class="diffneu">+ ${esc(t)}</div>`).join('')}</div>` : ''}</div>`).join('')}`;
+  document.getElementById('detail').innerHTML = `
+    <div class="kopf"><h2>${stern('mittel', r.w)}${esc(r.n)} <span class="mu">W-Nr. ${esc(r.w)} · Änderungen ${esc(standLabel(AE.alt))} → ${esc(standLabel(AE.neu))}</span></h2>
+      <button onclick="schliessen()">✕</button></div>
+    <div class="inhalt">${html}
+      <div style="margin-top:16px"><button class="btn" onclick="detail(${r.iNeu}, AE.db, null, 'Stand vom ' + standLabel(AE.neu))">Ganze Karte im Stand ${esc(standLabel(AE.neu))} anzeigen</button></div>
+    </div>`;
+  document.getElementById('detail').style.display = 'block';
+  document.getElementById('overlay').style.display = 'block';
+  document.getElementById('detail').scrollTop = 0;
+}
+
 /* ---------- Voreinstellungen: Favoriten ---------- */
 function renderVoreinst() {
   const liste = (id, eintraege, typ, q) => {
@@ -1164,7 +1337,7 @@ function detailK(pi, quelle) {
 function detailAlle(an) { ST.dAlle = an; detail(...ST.dLetzt); }
 function detailZeigen(pi, stAnders, hinweis) {
   const p = D.p[pi];
-  const pst = stAnders || p._st;
+  const pst = stAnders || p._st || status(p, ST.datum, null, null);
   const firma = (p.ph || []).map(i => D.t.ph[i]).map(f => [f.name, f.zusatz, f.strasse, f.postfach ? 'Postfach ' + f.postfach : '', f.ort, f.land, f.tel ? 'Tel. ' + f.tel : ''].filter(Boolean).map(esc).join(', ')).join('<br>');
   const ing = (p.ing || []).map(g => {
     const typ = { W: '', Sy: ' (Synergist)', Sa: ' (Safener)', B: ' (Beistoff)' }[g[4]] || '';
