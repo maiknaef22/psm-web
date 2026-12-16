@@ -25,15 +25,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Server-Adresse eintragen
+      - name: Server-Adresse und Version eintragen
         run: |
           url=$(printf '%s' "$PSM_WEBAPP_URL" | tr -d ' \t\r\n')
-          if [ -z "$url" ]; then echo "::error::Secret PSM_WEBAPP_URL fehlt (Settings → Secrets and variables → Actions)."; exit 1; fi
-          python3 -c "import json,sys; open('config.js','w').write('window.PSM_CONFIG = ' + json.dumps({'server': sys.argv[1]}) + ';\n')" "$url"
+          if [ -n "$url" ]; then
+            python3 -c "import json,sys; open('config.js','w').write('window.PSM_CONFIG = ' + json.dumps({'server': sys.argv[1]}) + ';\n')" "$url"
+            echo "Server-Adresse aus dem Secret übernommen."
+          else
+            echo "Server-Adresse aus config.js im Repository."
+          fi
           # Cache-Version des Service Workers pro Veröffentlichung erhöhen, damit Updates ankommen
           sed -i "s/psm-web-v1/psm-web-${{ github.run_number }}/" sw.js
 
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
