@@ -1,0 +1,41 @@
+name: Webseite veröffentlichen
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      PSM_WEBAPP_URL: ${{ secrets.PSM_WEBAPP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Server-Adresse eintragen
+        run: |
+          url=$(printf '%s' "$PSM_WEBAPP_URL" | tr -d ' \t\r\n')
+          if [ -z "$url" ]; then echo "::error::Secret PSM_WEBAPP_URL fehlt (Settings → Secrets and variables → Actions)."; exit 1; fi
+          python3 -c "import json,sys; open('config.js','w').write('window.PSM_CONFIG = ' + json.dumps({'server': sys.argv[1]}) + ';\n')" "$url"
+          # Cache-Version des Service Workers pro Veröffentlichung erhöhen, damit Updates ankommen
+          sed -i "s/psm-web-v1/psm-web-${{ github.run_number }}/" sw.js
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
