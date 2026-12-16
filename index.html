@@ -320,7 +320,7 @@
     <div class="bschritt" style="flex:0 1 230px;min-width:170px"><label for="aNeu">Neuerer Stand</label><select id="aNeu"></select></div>
     <div class="bschritt"><label for="aSuche">Suche</label><input type="search" id="aSuche" placeholder="Mittel, W-Nr. oder Wirkstoff …"></div>
     <div class="bschritt" style="flex:0 1 200px;min-width:160px"><label for="aArt">Art der Änderung</label>
-      <select id="aArt"><option value="">Alle</option><option value="neu">Neu zugelassen</option><option value="weg">Gestrichen</option><option value="geaendert">Geändert</option><option value="frist">Neue Fristen</option><option value="anw">Anwendungen geändert</option></select></div>
+      <select id="aArt"><option value="">Alle</option><option value="neu">Neu zugelassen</option><option value="weg">Gestrichen</option><option value="geaendert">Geändert</option><option value="frist">Neue Fristen</option><option value="anw">Anwendungen geändert</option><option value="menge">Aufwandmengen geändert</option><option value="mengeauf">Aufwandmengen erhöht</option><option value="mengeab">Aufwandmengen reduziert</option><option value="wartefrist">Wartefristen geändert</option><option value="auflagen">Auflagen geändert</option></select></div>
     <label class="chk"><input type="checkbox" id="aPi" checked> Parallelimporte</label>
     <label class="chk"><input type="checkbox" id="aFav"> nur ★ Favoriten</label>
   </div>
@@ -1175,7 +1175,7 @@ function vergleichsForm(d, p) {
                    ind.df != null ? 'Konz. ' + zahl(ind.df) + (ind.dt != null ? '–' + zahl(ind.dt) : '') + ' %' : ''].filter(Boolean).join(', ');
     const wert = {
       kultur: kult, pests, gebiet: (ind.a || []).map(a => tx('area', a)).join(', '),
-      menge: nt(menge), wartefrist: ind.w != null && !(ind.w === 0 && !tx('time', ind.wt)) ? nt(zahl(ind.w) + ' ' + tx('time', ind.wt)) : '',
+      menge: nt(menge), mVon: ind.af, mBis: ind.at, kVon: ind.df, kBis: ind.dt, einheit: tx('meas', ind.m), wartefrist: ind.w != null && !(ind.w === 0 && !tx('time', ind.wt)) ? nt(zahl(ind.w) + ' ' + tx('time', ind.wt)) : '',
       hinweise: (ind.k || []).map(k => tx('cmt', k)).filter(Boolean).sort().join(' '),
       auflagen: (ind.o || []).map(o => tx('obl', o)).filter(Boolean).sort()
     };
@@ -1211,10 +1211,27 @@ async function aenderungRechnen() {
         const diff = [];
         ['menge', 'wartefrist', 'hinweise'].forEach(x => { if (v[x] !== w[x]) diff.push({ x, alt: v[x], neu: w[x] }); });
         const aPlus = w.auflagen.filter(t => !v.auflagen.includes(t)), aMinus = v.auflagen.filter(t => !w.auflagen.includes(t));
-        if (diff.length || aPlus.length || aMinus.length) geaendert.push({ w, diff, aPlus, aMinus });
+        // Richtung der Mengenänderung (nur bei gleicher Einheit vergleichbar; massgebend ist die Höchstmenge)
+        let richtung = null;
+        if (diff.some(d => d.x === 'menge')) {
+          const hoechst = (a, b) => b != null ? b : a;
+          const alt = hoechst(v.mVon, v.mBis) ?? hoechst(v.kVon, v.kBis), neu = hoechst(w.mVon, w.mBis) ?? hoechst(w.kVon, w.kBis);
+          if (v.einheit !== w.einheit || alt == null || neu == null) richtung = 'anders';
+          else richtung = neu > alt ? 'auf' : neu < alt ? 'ab' : 'anders';
+          const d = diff.find(d => d.x === 'menge');
+          d.richtung = richtung;
+          if (richtung !== 'anders' && alt) d.prozent = Math.round((neu - alt) / alt * 100);
+        }
+        if (diff.length || aPlus.length || aMinus.length) geaendert.push({ w, diff, aPlus, aMinus, richtung });
       });
+      const mengen = geaendert.filter(g => g.richtung);
+      const flags = {
+        menge: mengen.length, mengeauf: mengen.filter(g => g.richtung === 'auf').length, mengeab: mengen.filter(g => g.richtung === 'ab').length,
+        wartefrist: geaendert.filter(g => g.diff.some(d => d.x === 'wartefrist')).length,
+        auflagen: geaendert.filter(g => g.aPlus.length || g.aMinus.length).length
+      };
       if (felder.length || plus.length || minus.length || geaendert.length)
-        liste.push(Object.assign(basis(p, db), { art: 'geaendert', felder, plus, minus, geaendert, pNeu: p, iNeu: db.p.indexOf(p) }));
+        liste.push(Object.assign(basis(p, db), { art: 'geaendert', felder, plus, minus, geaendert, flags, pNeu: p, iNeu: db.p.indexOf(p) }));
     });
     liste.forEach((r, i) => r._idx = i);
     AE.liste = liste; AE.alt = STANDS[ia]; AE.neu = STANDS[ib]; AE.da = da; AE.db = db;
@@ -1230,12 +1247,14 @@ function renderAenderung() {
   const rows = AE.liste.filter(r => (pi || !r.pi) && (!fav || istFav('mittel', r.w)) &&
     q.every(w => norm(r.n + ' ' + r.w + ' w-' + r.w + ' ' + r.ws).includes(w)) &&
     (!art || r.art === art || (art === 'frist' && r.art === 'geaendert' && r.felder.some(f => f.f === 'fristen')) ||
-     (art === 'anw' && r.art === 'geaendert' && (r.plus.length || r.minus.length || r.geaendert.length))))
+     (art === 'anw' && r.art === 'geaendert' && (r.plus.length || r.minus.length || r.geaendert.length)) ||
+     (r.art === 'geaendert' && r.flags[art] > 0)))
     .sort((a, b) => ({ neu: 0, weg: 1, geaendert: 2 }[a.art] - { neu: 0, weg: 1, geaendert: 2 }[b.art]) || cmp(a.n, b.n));
   favZuerst(rows, r => istFav('mittel', r.w));
   const zaehl = a => AE.liste.filter(r => (pi || !r.pi) && r.art === a).length;
   const nFrist = AE.liste.filter(r => (pi || !r.pi) && r.art === 'geaendert' && r.felder.some(f => f.f === 'fristen')).length;
   const nAnw = AE.liste.filter(r => (pi || !r.pi) && r.art === 'geaendert' && (r.plus.length || r.minus.length || r.geaendert.length)).length;
+  const nFlag = f => AE.liste.filter(r => (pi || !r.pi) && r.art === 'geaendert' && r.flags[f] > 0).length;
   const hist = (AE.da.meta.historisch ? 1 : 0) !== (AE.db.meta.historisch ? 1 : 0);
   const chips = r => {
     if (r.art === 'neu') return '<span class="badge b-gr">neu zugelassen</span>';
@@ -1244,7 +1263,13 @@ function renderAenderung() {
     const c = r.felder.map(f => `<span class="badge ${f.f === 'fristen' ? 'b-or' : 'b-pi'}">${namen[f.f]}</span>`);
     if (r.plus.length) c.push(`<span class="badge b-gr">+${r.plus.length} Anwendung${r.plus.length > 1 ? 'en' : ''}</span>`);
     if (r.minus.length) c.push(`<span class="badge b-rd">−${r.minus.length} Anwendung${r.minus.length > 1 ? 'en' : ''}</span>`);
-    if (r.geaendert.length) c.push(`<span class="badge b-or">${r.geaendert.length} Anwendung${r.geaendert.length > 1 ? 'en' : ''} geändert</span>`);
+    if (r.flags.mengeauf) c.push(`<span class="badge b-rd">Menge ↑ ${r.flags.mengeauf}×</span>`);
+    if (r.flags.mengeab) c.push(`<span class="badge b-gr">Menge ↓ ${r.flags.mengeab}×</span>`);
+    const mAnders = r.flags.menge - r.flags.mengeauf - r.flags.mengeab;
+    if (mAnders) c.push(`<span class="badge b-or">Menge/Einheit geändert ${mAnders}×</span>`);
+    if (r.flags.wartefrist) c.push(`<span class="badge b-or">Wartefrist ${r.flags.wartefrist}×</span>`);
+    const sonst = r.geaendert.filter(g => !g.richtung && !g.diff.some(d => d.x === 'wartefrist')).length;
+    if (sonst) c.push(`<span class="badge b-pi">${sonst} Anwendung${sonst > 1 ? 'en' : ''}: Auflagen/Hinweise</span>`);
     return c.join(' ');
   };
   box.innerHTML = `
@@ -1257,6 +1282,8 @@ function renderAenderung() {
       <div><b>${zaehl('geaendert')}</b>geändert</div>
       <div><b>${nFrist}</b>mit neuen Fristen</div>
       <div><b>${nAnw}</b>mit geänderten Anwendungen</div>
+      <div><b>${nFlag('menge')}</b>mit geänderten Aufwandmengen <span class="mu">(${nFlag('mengeauf')} ↑ · ${nFlag('mengeab')} ↓)</span></div>
+      <div><b>${nFlag('wartefrist')}</b>mit geänderten Wartefristen</div>
     </div>
   </div>
   <table><thead><tr><th>Mittel</th><th>W-Nr.</th><th class="hide-m">Wirkstoffe</th><th>Änderungen</th></tr></thead><tbody>
@@ -1277,7 +1304,7 @@ function aenderungDetail(idx) {
   if (r.plus.length) html += `<h3>Neue Anwendungen (${r.plus.length})</h3><div class="karte">${r.plus.map(w => `<div class="diffneu" style="margin-bottom:8px">${anwText(w)}</div>`).join('')}</div>`;
   if (r.minus.length) html += `<h3>Weggefallene Anwendungen (${r.minus.length})</h3><div class="karte">${r.minus.map(w => `<div class="diffalt" style="margin-bottom:8px">${anwText(w)}</div>`).join('')}</div>`;
   if (r.geaendert.length) html += `<h3>Geänderte Anwendungen (${r.geaendert.length})</h3>${r.geaendert.map(g => `<div class="karte">${anwText(g.w)}
-      ${g.diff.map(d => `<div style="margin-top:8px"><div class="mu" style="font-weight:600">${{ menge: 'Aufwandmenge', wartefrist: 'Wartefrist', hinweise: 'Anwendungshinweis' }[d.x]}</div>${altNeu(d.alt, d.neu)}</div>`).join('')}
+      ${g.diff.map(d => `<div style="margin-top:8px"><div class="mu" style="font-weight:600">${{ menge: 'Aufwandmenge', wartefrist: 'Wartefrist', hinweise: 'Anwendungshinweis' }[d.x]}${d.richtung === 'auf' ? ` <span class="badge b-rd">erhöht${d.prozent != null ? ' +' + d.prozent + ' %' : ''}</span>` : d.richtung === 'ab' ? ` <span class="badge b-gr">reduziert${d.prozent != null ? ' ' + d.prozent + ' %' : ''}</span>` : d.richtung === 'anders' ? ' <span class="badge b-or">anders angegeben</span>' : ''}</div>${altNeu(d.alt, d.neu)}</div>`).join('')}
       ${g.aMinus.length || g.aPlus.length ? `<div style="margin-top:8px"><div class="mu" style="font-weight:600">Auflagen</div>${g.aMinus.map(t => `<div class="diffalt">− ${esc(t)}</div>`).join('')}${g.aPlus.map(t => `<div class="diffneu">+ ${esc(t)}</div>`).join('')}</div>` : ''}</div>`).join('')}`;
   document.getElementById('detail').innerHTML = `
     <div class="kopf"><h2>${stern('mittel', r.w)}${esc(r.n)} <span class="mu">W-Nr. ${esc(r.w)} · Änderungen ${esc(standLabel(AE.alt))} → ${esc(standLabel(AE.neu))}</span></h2>
