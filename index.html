@@ -92,6 +92,7 @@
   th.sorted { color:var(--g-d); }
   th.sorted::after { content:" ↑"; } th.sorted.desc::after { content:" ↓"; }
   tr.click { cursor:pointer; transition:background .1s; }
+  tbody tr { content-visibility:auto; contain-intrinsic-size:auto 48px; }
   tr.click:hover td { background:var(--g3); }
   tr.abgel td { background:#fffafa; } tr.abgel td b { color:var(--rd); } tr.abgel:hover td { background:var(--rd2); }
   td b { font-weight:600; }
@@ -833,7 +834,7 @@ function msListe(typ) {
   if (typ === 'pest' && ST.mKulturen.size) html += `<div class="grp" style="text-transform:none">nur Schädlinge der gewählten Kulturen</div>`;
   if (gewaehlt.length) html += '<div class="grp">Gewählt</div>' + gewaehlt.map(zeile).join('');
   if (fav.length) html += '<div class="grp">★ Favoriten</div>' + fav.map(zeile).join('');
-  if (rest.length) html += (gewaehlt.length || fav.length ? '<div class="grp">Alle</div>' : '') + rest.slice(0, 800).map(zeile).join('');
+  if (rest.length) html += (gewaehlt.length || fav.length ? '<div class="grp">Alle</div>' : '') + rest.map(zeile).join('');
   document.getElementById(m.el + 'Liste').innerHTML = html || '<div class="mu" style="padding:10px">Keine Treffer.</div>';
 }
 function msUmschalten(typ, name, an) {
@@ -905,7 +906,7 @@ function renderMittel() {
   favZuerst(liste, p => istFav('mittel', p.w));
   document.querySelectorAll('#mTab th').forEach(th => { th.classList.toggle('sorted', th.dataset.s === ST.mSort); th.classList.toggle('desc', ST.mDesc); });
   document.getElementById('mCount').textContent = nAktiv + ' Mittel' + (geister.length ? ' + ' + geister.length + ' nicht mehr im Verzeichnis' : '') + (D._geister ? '' : ' · ältere Stände werden geprüft …');
-  document.querySelector('#mTab tbody').innerHTML = liste.slice(0, 2500).map(p => `
+  document.querySelector('#mTab tbody').innerHTML = liste.map(p => `
     <tr class="click${p._st.s === 3 ? ' abgel' : ''}" onclick="${p._geist ? `geistDetail(${esc(JSON.stringify(mKey(p)))})` : `detailK(${p._i}, 'm')`}">
       <td>${stern('mittel', p.w)}<b>${esc(p.n)}</b>${p.pi ? ' <span class="badge b-pi">Parallelimport</span>' : ''}${kult.length || pests.length ? `<div class="kultreffer">${trefferText(p)}</div>` : ''}</td>
       <td class="nw">${esc(p.w)}</td><td>${esc(p._cat)}</td><td class="hide-m">${esc(p._ws)}</td>
@@ -958,7 +959,7 @@ function renderKultur() {
   const th = (s, t, cls) => `<th data-s="${s}" class="${cls || ''} ${ST.kSort === s ? 'sorted' + (ST.kDesc ? ' desc' : '') : ''}">${t}</th>`;
   box.innerHTML = `<h2 class="ktitel">${esc(D.t.cul[ST.kultur][0])} <span class="mu">${esc(pfad(ST.kultur))}</span></h2>
     <table class="anw" id="kTab"><thead><tr>${th('n', 'Mittel')}${th('cat', 'Kategorie', 'hide-m')}${th('pest', 'Schaderreger / Wirkung')}${th('m', 'Menge')}${th('w', 'Wartefrist')}${th('k', 'Zugelassen für', 'hide-m')}${th('st', 'Status')}</tr></thead><tbody>
-    ${rows.slice(0, 2000).map(r => `<tr class="click${r.p._st.s === 3 ? ' abgel' : ''}" onclick="detailK(${r.p._i}, 'k')">
+    ${rows.map(r => `<tr class="click${r.p._st.s === 3 ? ' abgel' : ''}" onclick="detailK(${r.p._i}, 'k')">
       <td><b>${esc(r.p.n)}</b><div class="mu">${esc(r.p._ws)}</div>${r.p.pi ? '<span class="badge b-pi">Parallelimport</span>' : ''}</td>
       <td class="hide-m">${esc(r.p._cat)}</td>
       <td>${(r.ind.p || []).map(pestText).join(', ')}${(r.ind.k || []).length ? `<div class="zusatz">${(r.ind.k || []).map(k => esc(T('cmt', k))).join(' ')}</div>` : ''}</td>
@@ -1098,7 +1099,7 @@ function renderBeratung() {
 
   const titel = [ST.bPest, ST.bKultur ? 'in ' + ST.bKultur : '', ST.bMittel ? 'mit ' + (D.p.find(p => p.w === ST.bMittel) || {}).n : ''].filter(Boolean);
   const wirkung = x => !x ? '' : !Array.isArray(x) || !x[2] ? '<span class="badge b-gr">volle Wirkung</span>' : x[2] === 'T' ? '<span class="badge b-or">Teilwirkung</span>' : '<span class="badge b-or">Nebenwirkung</span>';
-  const MAX = 600;
+  const MAX = Infinity;
   box.innerHTML = `
   <div class="karte">
     <h2>${esc(titel[0] || '')} <span class="mu">${esc(titel.slice(1).join(' '))}</span></h2>
@@ -1215,6 +1216,7 @@ async function aenderungRechnen() {
       if (felder.length || plus.length || minus.length || geaendert.length)
         liste.push(Object.assign(basis(p, db), { art: 'geaendert', felder, plus, minus, geaendert, pNeu: p, iNeu: db.p.indexOf(p) }));
     });
+    liste.forEach((r, i) => r._idx = i);
     AE.liste = liste; AE.alt = STANDS[ia]; AE.neu = STANDS[ib]; AE.da = da; AE.db = db;
     renderAenderung();
   } catch (e) { fehler(e); }
@@ -1258,7 +1260,7 @@ function renderAenderung() {
     </div>
   </div>
   <table><thead><tr><th>Mittel</th><th>W-Nr.</th><th class="hide-m">Wirkstoffe</th><th>Änderungen</th></tr></thead><tbody>
-    ${rows.slice(0, 1500).map((r, i) => `<tr class="click${r.art === 'weg' ? ' abgel' : ''}" onclick="aenderungDetail(${AE.liste.indexOf(r)})">
+    ${rows.map((r, i) => `<tr class="click${r.art === 'weg' ? ' abgel' : ''}" onclick="aenderungDetail(${r._idx})">
       <td>${stern('mittel', r.w)}<b>${esc(r.n)}</b>${r.pi ? ' <span class="badge b-pi">Parallelimport</span>' : ''}</td>
       <td class="nw">${esc(r.w)}</td><td class="hide-m">${esc(r.ws)}</td><td>${chips(r)}</td></tr>`).join('') || '<tr><td colspan="4" class="leer">Keine Änderungen mit diesen Filtern.</td></tr>'}
   </tbody></table>`;
