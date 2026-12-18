@@ -324,7 +324,7 @@
     <div class="bschritt" style="flex:0 1 230px;min-width:170px"><label for="aNeu">Neuerer Stand</label><select id="aNeu"></select></div>
     <div class="bschritt"><label for="aSuche">Suche</label><input type="search" id="aSuche" placeholder="Mittel, W-Nr. oder Wirkstoff …"></div>
     <div class="bschritt" style="flex:0 1 200px;min-width:160px"><label for="aArt">Art der Änderung</label>
-      <select id="aArt"><option value="">Alle</option><option value="neu">Neu zugelassen</option><option value="weg">Gestrichen</option><option value="geaendert">Geändert</option><option value="frist">Neue Fristen</option><option value="anw">Anwendungen geändert</option><option value="menge">Aufwandmengen geändert</option><option value="mengeauf">Aufwandmengen erhöht</option><option value="mengeab">Aufwandmengen reduziert</option><option value="wartefrist">Wartefristen geändert</option><option value="auflagen">Auflagen geändert</option></select></div>
+      <select id="aArt"><option value="">Alle</option><option value="neu">Neu zugelassen</option><option value="weg">Gestrichen</option><option value="geaendert">Geändert</option><option value="frist">Neue Fristen</option><option value="anw">Anwendungen geändert</option><option value="menge">Aufwandmengen geändert</option><option value="mengeauf">Aufwandmengen erhöht</option><option value="mengeab">Aufwandmengen reduziert</option><option value="wartefrist">Wartefristen geändert</option><option value="auflagen">Auflagen geändert</option><option value="abschwemmung">Indirekte Abschwemmung geändert</option></select></div>
     <label class="chk"><input type="checkbox" id="aPi" checked> Parallelimporte</label>
     <label class="chk"><input type="checkbox" id="aFav"> nur ★ Favoriten</label>
   </div>
@@ -1302,7 +1302,9 @@ async function aenderungRechnen() {
       const flags = {
         menge: mengen.length, mengeauf: mengen.filter(g => g.richtung === 'auf').length, mengeab: mengen.filter(g => g.richtung === 'ab').length,
         wartefrist: geaendert.filter(g => g.diff.some(d => d.x === 'wartefrist')).length,
-        auflagen: geaendert.filter(g => g.aPlus.length || g.aMinus.length).length
+        auflagen: geaendert.filter(g => g.aPlus.length || g.aMinus.length).length,
+        // Auflagen zur indirekten Abschwemmung: neu, weggefallen oder anders formuliert (z. B. andere Punktzahl)
+        abschwemmung: geaendert.filter(g => g.aPlus.concat(g.aMinus).some(t => /abschwemm/i.test(t) && /indirekt/i.test(t))).length
       };
       if (felder.length || plus.length || minus.length || geaendert.length)
         liste.push(Object.assign(basis(p, db), { art: 'geaendert', felder, plus, minus, geaendert, flags, pNeu: p, iNeu: db.p.indexOf(p) }));
@@ -1342,6 +1344,7 @@ function renderAenderung() {
     const mAnders = r.flags.menge - r.flags.mengeauf - r.flags.mengeab;
     if (mAnders) c.push(`<span class="badge b-or">Menge/Einheit geändert ${mAnders}×</span>`);
     if (r.flags.wartefrist) c.push(`<span class="badge b-or">Wartefrist ${r.flags.wartefrist}×</span>`);
+    if (r.flags.abschwemmung) c.push(`<span class="badge b-or">Indirekte Abschwemmung ${r.flags.abschwemmung}×</span>`);
     const sonst = r.geaendert.filter(g => !g.richtung && !g.diff.some(d => d.x === 'wartefrist')).length;
     if (sonst) c.push(`<span class="badge b-pi">${sonst} Anwendung${sonst > 1 ? 'en' : ''}: Auflagen/Hinweise</span>`);
     return c.join(' ');
@@ -1358,6 +1361,7 @@ function renderAenderung() {
       <div><b>${nAnw}</b>mit geänderten Anwendungen</div>
       <div><b>${nFlag('menge')}</b>mit geänderten Aufwandmengen <span class="mu">(${nFlag('mengeauf')} ↑ · ${nFlag('mengeab')} ↓)</span></div>
       <div><b>${nFlag('wartefrist')}</b>mit geänderten Wartefristen</div>
+      <div><b>${nFlag('abschwemmung')}</b>mit geänderter Auflage zur indirekten Abschwemmung</div>
     </div>
   </div>
   <table><thead><tr><th>Mittel</th><th>W-Nr.</th><th class="hide-m">Wirkstoffe</th><th>Änderungen</th></tr></thead><tbody>
