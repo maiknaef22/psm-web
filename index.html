@@ -277,6 +277,7 @@
       <div class="mehrchk">
         <label class="chk"><input type="checkbox" id="mPi" checked> Parallelimporte anzeigen</label>
         <label class="chk"><input type="checkbox" id="mOhneAbgel"> abgelaufene ausblenden</label>
+        <label class="chk" title="Zulassungen für Oberkulturen (z. B. Getreide) mit anzeigen. Weizen gilt nicht für Dinkel, Emmer, Einkorn und Hartweizen."><input type="checkbox" id="mErb" checked> inkl. Oberkulturen (z. B. Getreide)</label>
       </div>
       <button type="button" class="btn btn-s" onclick="mMehrZuruecksetzen()">Zurücksetzen</button>
     </div>
@@ -292,7 +293,7 @@
     <input type="search" id="kPest" placeholder="Schaderreger / Unkraut filtern …">
     <select id="kKat"><option value="">Alle Kategorien</option></select>
     <label class="chk"><input type="checkbox" id="kPi"> Parallelimporte</label>
-    <label class="chk"><input type="checkbox" id="kErb" checked> inkl. übergeordnete Kulturen</label>
+    <label class="chk" title="Zulassungen für Oberkulturen (z. B. Getreide) mit anzeigen. Weizen gilt nicht für Dinkel, Emmer, Einkorn und Hartweizen."><input type="checkbox" id="kErb" checked> inkl. Oberkulturen (z. B. Getreide)</label>
     <span class="count" id="kCount"></span>
   </div>
   <main class="kultur-layout">
@@ -312,7 +313,7 @@
     <div class="bschritt" style="flex:0 0 auto; min-width:0"><label for="bSort">Sortierung</label>
       <select id="bSort"><option value="ws">nach Wirkstoff</option><option value="n">nach Mittel</option><option value="k">nach Kultur</option><option value="w">nach Wartefrist</option><option value="m">nach Menge</option></select></div>
     <label class="chk"><input type="checkbox" id="bPi"> Parallelimporte</label>
-    <label class="chk"><input type="checkbox" id="bErb" checked> inkl. übergeordnete Kulturen</label>
+    <label class="chk" title="Zulassungen für Oberkulturen (z. B. Getreide) mit anzeigen. Weizen gilt nicht für Dinkel, Emmer, Einkorn und Hartweizen."><input type="checkbox" id="bErb" checked> inkl. Oberkulturen (z. B. Getreide)</label>
     <button class="btn" onclick="beratungLeeren()">Zurücksetzen</button>
   </div>
   <main id="bErgebnis"><div class="leer">Kultur, Schädling und/oder Mittel wählen. Die Listen grenzen sich gegenseitig ein.</div></main>
@@ -625,6 +626,7 @@ async function geistDetail(k) {
   if (!g) return;
   const d = await lade(g.s);
   ST.dKulturen = [...ST.mKulturen]; ST.dPests = [...ST.mPests]; ST.dAlle = false;
+  ST.dErb = document.getElementById('mErb').checked;
   detail(g.i, d, g._st, 'Letzter Eintrag im Stand vom ' + datum(g.s.stand) + '. Im Stand vom ' + datum(D.meta.stand) + ' nicht mehr enthalten.');
 }
 
@@ -796,7 +798,7 @@ const culIdx = c => Array.isArray(c) ? c[0] : c;
 
 /* ---------- Initialisieren ---------- */
 function initUI() {
-  ['mSuche', 'mKat', 'mGebiet', 'mPi', 'mOhneAbgel'].forEach(id => document.getElementById(id).addEventListener('input', renderMittel));
+  ['mSuche', 'mKat', 'mGebiet', 'mPi', 'mOhneAbgel', 'mErb'].forEach(id => document.getElementById(id).addEventListener('input', renderMittel));
   document.addEventListener('click', e => ['mKultur', 'mPest'].forEach(id => { const d = document.getElementById(id); if (!d.contains(e.target)) d.classList.remove('offen'); }));
   document.getElementById('kSuche').addEventListener('input', renderKulturListe);
   ['kPest', 'kKat', 'kPi', 'kErb'].forEach(id => document.getElementById(id).addEventListener('input', renderKultur));
@@ -864,11 +866,11 @@ const MS = {
   pest:   { el: 'mPest', set: () => ST.mPests, alle: 'Alle Schädlinge', mehr: 'Schädlinge', fav: 'pest',
             namen: () => pestsFuerKulturen() }
 };
-/** Kulturnamen einer gewählten Kultur inkl. übergeordneter Kulturen (deren Zulassungen gelten mit). */
+/** Kulturnamen einer gewählten Kultur; gültige Oberkulturen nur, wenn «inkl. Oberkulturen» gewählt ist. */
 function kulturMitVorfahren(n) {
   const set = new Set([n]);
   const k = D.t.cul.findIndex(c => c[0] === n);
-  if (k >= 0) vorfahren(k).forEach(v => set.add(D.t.cul[v][0]));
+  if (k >= 0 && document.getElementById('mErb').checked) vorfahrenGueltig(k).forEach(v => set.add(D.t.cul[v][0]));
   return set;
 }
 /** Anwendungen eines Mittels als [Kulturnamen, Schädlingsnamen] (für aktuelle und frühere Stände gleich). */
@@ -932,13 +934,15 @@ function mMehrUmschalten() {
 /** Zeigt am Knopf, wie viele der weiteren Filter vom Standard abweichen. */
 function mMehrAnzeige() {
   const n = (document.getElementById('mKat').value ? 1 : 0) + (document.getElementById('mGebiet').value ? 1 : 0) +
-            (document.getElementById('mPi').checked ? 0 : 1) + (document.getElementById('mOhneAbgel').checked ? 1 : 0);
+            (document.getElementById('mPi').checked ? 0 : 1) + (document.getElementById('mOhneAbgel').checked ? 1 : 0) +
+            (document.getElementById('mErb').checked ? 0 : 1);
   document.getElementById('mMehrAnz').textContent = n ? n : '';
   document.getElementById('mMehrBtn').classList.toggle('aktiv', n > 0);
 }
 function mMehrZuruecksetzen() {
   document.getElementById('mKat').value = ''; document.getElementById('mGebiet').value = '';
   document.getElementById('mPi').checked = true; document.getElementById('mOhneAbgel').checked = false;
+  document.getElementById('mErb').checked = true;
   renderMittel();
 }
 
@@ -995,6 +999,19 @@ function vorfahren(i, set) {
   (D.t.cul[i][1] || []).forEach(p => { if (!set.has(p)) { set.add(p); vorfahren(p, set); } });
   return set;
 }
+/* Vererbung im Kulturbaum.
+   Sammelbegriffe (z. B. «Getreide», «Feldbau allg.») gelten für alle Kulturen darunter.
+   Ausnahme Weizen: Dinkel, Emmer, Einkorn und Hartweizen sind eigene Kulturen und werden nicht über
+   «Weizen» (bzw. Weich-, Winter-, Sommerweizen) zugelassen. Belege (geprüft 17.12.2026): Araldo ist für Weizen,
+   aber nicht für Dinkel bewilligt; Absolut führt Dinkel mit eigener Menge; Ally SX/Finy sind nur noch für
+   Hartweizen, Emmer und Dinkel zugelassen, nicht mehr für Weizen.
+   Offen: Dass «Getreide» auch Dinkel umfasst, ist naheliegend, vom BLV aber noch nicht bestätigt. */
+const KEINE_VERERBUNG = { 'Korn (Dinkel)': /weizen/i, 'Dinkel': /weizen/i, 'Emmer': /weizen/i, 'Einkorn': /weizen/i, 'Hartweizen': /weizen/i };
+function vorfahrenGueltig(i) {
+  const alle = [...vorfahren(i)];
+  const regeln = [i, ...alle].map(x => KEINE_VERERBUNG[D.t.cul[x][0]]).filter(Boolean);
+  return alle.filter(v => !regeln.some(rx => rx.test(D.t.cul[v][0])));
+}
 function pfad(i) {
   const teile = []; let cur = i, guard = 0;
   while (D.t.cul[cur][1] && D.t.cul[cur][1].length && guard++ < 10) { cur = D.t.cul[cur][1][0]; teile.unshift(D.t.cul[cur][0]); }
@@ -1002,7 +1019,7 @@ function pfad(i) {
 }
 function anwendungenFuer(i, erben) {
   let r = D._kInd[i].map(x => x.concat([null]));
-  if (erben) vorfahren(i).forEach(v => { r = r.concat(D._kInd[v].map(x => x.concat([v]))); });
+  if (erben) vorfahrenGueltig(i).forEach(v => { r = r.concat(D._kInd[v].map(x => x.concat([v]))); });
   return r;
 }
 function renderKulturListe() {
@@ -1038,7 +1055,7 @@ function renderKultur() {
       <td class="hide-m">${esc(r.p._cat)}</td>
       <td>${(r.ind.p || []).map(pestText).join(', ')}${(r.ind.k || []).length ? `<div class="zusatz">${(r.ind.k || []).map(k => esc(T('cmt', k))).join(' ')}</div>` : ''}</td>
       <td>${menge(r.ind)}</td><td>${esc(wartefrist(r.ind))}</td>
-      <td class="hide-m">${esc(kulturText(r.c))}${r.via != null ? ' <span class="badge b-gr">übergeordnet</span>' : ''}${(r.ind.cf || []).length ? `<div class="mu">${r.ind.cf.map(x => esc(T('cform', x))).join(', ')}</div>` : ''}</td>
+      <td class="hide-m">${esc(kulturText(r.c))}${r.via != null ? ' <span class="badge b-pi" title="Zulassung über die Oberkultur">Oberkultur</span>' : ''}${(r.ind.cf || []).length ? `<div class="mu">${r.ind.cf.map(x => esc(T('cform', x))).join(', ')}</div>` : ''}</td>
       <td>${r.p._st.t ? `<span class="badge ${r.p._st.c}">${esc(r.p._st.t)}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="leer">Keine Anwendungen mit diesen Filtern.</td></tr>'}
     </tbody></table>`;
   box.querySelectorAll('#kTab th').forEach(h => h.onclick = () => { sortiere('k', h.dataset.s); renderKultur(); });
@@ -1204,7 +1221,7 @@ function renderBeratung() {
         ${r.p._st.t ? `<span class="badge ${r.p._st.c}">${esc(r.p._st.t)}</span>` : ''}
         ${(r.ind.k || []).length ? `<div class="zusatz">${r.ind.k.map(k => esc(T('cmt', k))).join(' ')}</div>` : ''}
         ${(r.ind.o || []).length ? `<details onclick="event.stopPropagation()"><summary>${r.ind.o.length} Auflage(n)</summary><ul>${r.ind.o.map(o => `<li>${esc(T('obl', o))}</li>`).join('')}</ul></details>` : ''}</td>
-      <td>${r.c != null ? esc(kulturText(r.c)) + (r.via != null ? ' <span class="badge b-gr">übergeordnet</span>' : '') : (r.ind.c || []).map(c => esc(kulturText(c))).join(', ')}${(r.ind.cf || []).length ? `<div class="mu">${r.ind.cf.map(x => esc(T('cform', x))).join(', ')}</div>` : ''}</td>
+      <td>${r.c != null ? esc(kulturText(r.c)) + (r.via != null ? ' <span class="badge b-pi" title="Zulassung über die Oberkultur">Oberkultur</span>' : '') : (r.ind.c || []).map(c => esc(kulturText(c))).join(', ')}${(r.ind.cf || []).length ? `<div class="mu">${r.ind.cf.map(x => esc(T('cform', x))).join(', ')}</div>` : ''}</td>
       <td>${ST.bPest ? wirkung(r.px) + (Array.isArray(r.px) && r.px[1] >= 0 && T('pa', r.px[1]) ? `<div class="mu">${esc(T('pa', r.px[1]))}</div>` : '') : (r.ind.p || []).map(pestText).join(', ')}</td>
       <td>${menge(r.ind)}</td><td>${esc(wartefrist(r.ind))}</td>
     </tr>`).join('')}
@@ -1439,6 +1456,7 @@ function detailK(pi, quelle) {
                : quelle === 'b' ? (ST.bKultur ? [ST.bKultur] : [])
                : quelle === 'k' ? (ST.kulturName ? [ST.kulturName] : []) : [];
   ST.dAlle = false;
+  ST.dErb = document.getElementById({ m: 'mErb', b: 'bErb', k: 'kErb' }[quelle] || 'mErb').checked;
   detail(pi);
 }
 function detailAlle(an) { ST.dAlle = an; detail(...ST.dLetzt); }
@@ -1464,7 +1482,8 @@ function detailZeigen(pi, stAnders, hinweis) {
       const k = D.t.cul.findIndex(c => c[0] === n);
       if (k < 0) return;
       erlaubt.set(k, n);
-      vorfahren(k).forEach(v => { if (!erlaubt.has(v)) erlaubt.set(v, n); });
+      // gültige Oberkulturen (z. B. Getreide), aber nicht Weizen für Dinkel, Emmer, Einkorn, Hartweizen
+      if (ST.dErb) vorfahrenGueltig(k).forEach(v => { if (!erlaubt.has(v)) erlaubt.set(v, n); });
     });
   }
   const indListe = (p.ind || []).filter(i => (!erlaubt || (i.c || []).some(c => erlaubt.has(culIdx(c)))) &&
@@ -1475,7 +1494,7 @@ function detailZeigen(pi, stAnders, hinweis) {
     const weitere = (i.c || []).length - passend.length;
     return passend.map(c => {
       const n = erlaubt.get(culIdx(c)), eigen = T('cul', culIdx(c));
-      return esc(kulturText(c)) + (n !== eigen ? ` <span class="badge b-gr">gilt für ${esc(n)}</span>` : '');
+      return esc(kulturText(c)) + (n !== eigen ? ` <span class="badge b-pi" title="Zulassung für die Oberkultur ${esc(eigen)}, gilt damit auch für ${esc(n)}.">über ${esc(eigen)} – gilt für ${esc(n)}</span>` : '');
     }).join(', ') + (weitere ? ` <span class="mu">(+${weitere} weitere)</span>` : '');
   };
   const filterText = [kNamen.length ? 'für <b>' + kNamen.map(esc).join(', ') + '</b>' : '', xNamen.length ? 'gegen <b>' + xNamen.map(esc).join(', ') + '</b>' : ''].filter(Boolean).join(' ');
